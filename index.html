@@ -98,9 +98,10 @@ select{width:100%;height:50px;padding:0 12px;border:2px solid var(--bd);border-r
 <main id="pub" class="wrap hide">
   <div class="hero"><div class="glow"></div><img class="logo" alt="Bonfire"></div>
   <div class="card" style="text-align:center">
-    <span class="chip m">ENTRY PASS</span>
+    <span class="chip m" id="pubChip">ENTRY PASS</span>
     <h1 id="pubName" style="margin-top:10px;word-break:break-word"></h1>
     <p class="s" id="pubEvent"></p>
+    <div class="res okk hide" id="pubUsed" style="text-align:left"></div>
     <img id="pubQr" alt="Pass QR code" style="display:block;width:220px;max-width:70%;margin:8px auto;border:2px solid var(--bd);border-radius:16px">
     <div class="s" id="pubNo"></div>
     <button class="full" id="pubDl">Download pass (PDF)</button>
@@ -692,23 +693,31 @@ document.querySelectorAll("img.logo").forEach(i=>i.src=LOGO);
 {const e=$("embers");for(let i=0;i<18;i++){const p=document.createElement("span"),z=3+Math.random()*7;p.style.cssText=`left:${Math.random()*100}%;width:${z}px;height:${z}px;animation-duration:${6+Math.random()*8}s;animation-delay:${-Math.random()*12}s`;e.appendChild(p)}}
 /* public pass page: opened from the link sent on WhatsApp, no login needed */
 const PASSHASH=/^#pass=([A-Za-z2-7]{20})$/;
+let pubOff=null;
+function pubStop(){if(pubOff){pubOff();pubOff=null}}
 async function showPublic(tk){
-  stopCam();unsub();if(permSub){permSub();permSub=null}
+  stopCam();unsub();pubStop();if(permSub){permSub();permSub=null}
   ["login","app"].forEach(i=>$(i).classList.add("hide"));document.body.classList.remove("in");$("pub").classList.remove("hide");$("conn").classList.add("hide");
-  const msg=$("pubMsg"),btn=$("pubDl");msg.className="msg";msg.textContent="Loading your pass...";btn.classList.add("hide");
+  const msg=$("pubMsg"),btn=$("pubDl"),used=$("pubUsed"),qr=$("pubQr");msg.className="msg";msg.textContent="Loading your pass...";btn.classList.add("hide");used.classList.add("hide");qr.classList.add("hide");
   try{
     const x=await Promise.race([fbGet(ref(db,"passes/"+tk)),new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),12000))]);
     if(!x.exists()){msg.className="msg er";msg.textContent="This pass link is not valid.";return}
-    const rec=x.val();
-    $("pubName").textContent=rec.name;$("pubEvent").textContent=EVENT.date+"  |  "+EVENT.place;$("pubNo").textContent="Pass no. "+tk.slice(-6);$("pubQr").src=qrCanvas(tk).toDataURL("image/png");
-    msg.textContent="";btn.classList.remove("hide");
-    btn.onclick=async()=>{btn.disabled=true;try{await download(tk,rec)}catch(e){msg.className="msg er";msg.textContent="Could not create the PDF. "+why(e)}finally{btn.disabled=false}}
+    const rec=x.val();let isUsed=true;
+    $("pubName").textContent=rec.name;$("pubEvent").textContent=EVENT.date+"  |  "+EVENT.place;$("pubNo").textContent="Pass no. "+tk.slice(-6);qr.src=qrCanvas(tk).toDataURL("image/png");
+    btn.onclick=async()=>{if(isUsed)return;btn.disabled=true;try{await download(tk,rec)}catch(e){msg.className="msg er";msg.textContent="Could not create the PDF. "+why(e)}finally{btn.disabled=false}};
+    /* live status: once the pass is scanned at the gate this page flips to VERIFIED and the download is removed */
+    pubOff=onValue(ref(db,"scans/"+tk),y=>{
+      const sc=y.val();isUsed=!!sc;msg.className="msg";msg.textContent="";
+      $("pubChip").textContent=sc?"VERIFIED":"ENTRY PASS";
+      used.innerHTML=sc?'<strong class="ok">VERIFIED</strong><div class="s" style="margin:6px 0 0">Entry registered on '+esc(fmt(sc.at))+'. This pass has been used and can no longer be downloaded.</div>':"";
+      used.classList.toggle("hide",!sc);qr.classList.toggle("hide",!!sc);btn.classList.toggle("hide",!!sc);
+    },e=>{isUsed=true;btn.classList.add("hide");msg.className="msg er";msg.textContent="Could not check this pass. "+why(e)});
   }catch(e){msg.className="msg er";msg.textContent=why(e)}
 }
 function route(){
   const m=PASSHASH.exec(location.hash);
   if(m){showPublic(m[1].toUpperCase());return}
-  $("pub").classList.add("hide");$("conn").classList.remove("hide");show();
+  pubStop();$("pub").classList.add("hide");$("conn").classList.remove("hide");show();
 }
 window.addEventListener("hashchange",route);
 route();
