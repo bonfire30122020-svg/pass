@@ -95,6 +95,20 @@ select{width:100%;height:50px;padding:0 12px;border:2px solid var(--bd);border-r
   <div class="foot">Authorised staff only</div>
 </main>
 
+<main id="pub" class="wrap hide">
+  <div class="hero"><div class="glow"></div><img class="logo" alt="Bonfire"></div>
+  <div class="card" style="text-align:center">
+    <span class="chip m">ENTRY PASS</span>
+    <h1 id="pubName" style="margin-top:10px;word-break:break-word"></h1>
+    <p class="s" id="pubEvent"></p>
+    <img id="pubQr" alt="Pass QR code" style="display:block;width:220px;max-width:70%;margin:8px auto;border:2px solid var(--bd);border-radius:16px">
+    <div class="s" id="pubNo"></div>
+    <button class="full" id="pubDl">Download pass (PDF)</button>
+    <div class="msg" id="pubMsg"></div>
+  </div>
+  <div class="foot">NON-TRANSFERABLE | VERIFIED AT THE GATE ONLY</div>
+</main>
+
 <div id="app" class="wrap wide hide">
   <header class="hd"><img class="logo" alt="Bonfire"><div class="pimg" id="hAv"></div><div class="who"><b id="hello"></b><span class="chip m" id="perm"></span></div><button class="g sm" id="logout">Sign out</button></header>
 
@@ -324,20 +338,13 @@ async function download(tk,rec){
   const r=await buildPassPdf(tk,rec);if(!r)return;
   r.d.save(r.fname);
 }
-async function sharePass(tk,rec){
+function sharePass(tk,rec){
   const num=waNumber(rec.phone);
   if(!num){alert("This pass has no valid WhatsApp number.");return}
-  /* copy the owner's number first (needs the tap), so it can be pasted into WhatsApp's search to pick the right chat */
-  try{navigator.clipboard.writeText("+"+num).catch(()=>{})}catch(e){}
-  const r=await buildPassPdf(tk,rec);if(!r)return;
-  const {d,fname}=r,msg="Hello "+rec.name+", here is your Bonfire entry pass for "+EVENT.date+" at "+EVENT.place+" (Pass no. "+tk.slice(-6)+"). Please show this PDF at the gate.";
-  try{
-    /* phone/tablet: opens the share sheet with the PDF already attached; choose WhatsApp, then the person */
-    const file=new File([d.output("blob")],fname,{type:"application/pdf"});
-    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text:msg});return}
-  }catch(e){if(e&&e.name==="AbortError")return}
-  /* desktop / browsers that cannot share files: download the PDF and open the chat with the number; attach the PDF by hand */
-  d.save(fname);
+  if(location.protocol==="file:"&&!confirm("This page is opened from a file, so the pass link will not open on the person's phone. Host the file online (https) first. Send the message anyway?"))return;
+  /* the link opens this same page in public pass mode (see showPublic) */
+  const link=location.href.split("#")[0]+"#pass="+tk;
+  const msg="Hello "+rec.name+", here is your Bonfire entry pass for "+EVENT.date+" at "+EVENT.place+" (Pass no. "+tk.slice(-6)+").\n\nOpen your pass and download the PDF here:\n"+link+"\n\nPlease show the pass PDF at the gate.";
   window.open("https://wa.me/"+num+"?text="+encodeURIComponent(msg),"_blank");
 }
 let subs=[];function unsub(){subs.forEach(f=>f());subs=[]}
@@ -683,5 +690,26 @@ $("cred").onclick=async e=>{if(!e.target.closest("#copyCred"))return;try{await n
 document.querySelectorAll("img.logo").forEach(i=>i.src=LOGO);
 {const l=document.createElement("link");l.rel="icon";l.href=LOGO;document.head.appendChild(l)}
 {const e=$("embers");for(let i=0;i<18;i++){const p=document.createElement("span"),z=3+Math.random()*7;p.style.cssText=`left:${Math.random()*100}%;width:${z}px;height:${z}px;animation-duration:${6+Math.random()*8}s;animation-delay:${-Math.random()*12}s`;e.appendChild(p)}}
-show();
+/* public pass page: opened from the link sent on WhatsApp, no login needed */
+const PASSHASH=/^#pass=([A-Za-z2-7]{20})$/;
+async function showPublic(tk){
+  stopCam();unsub();if(permSub){permSub();permSub=null}
+  ["login","app"].forEach(i=>$(i).classList.add("hide"));document.body.classList.remove("in");$("pub").classList.remove("hide");$("conn").classList.add("hide");
+  const msg=$("pubMsg"),btn=$("pubDl");msg.className="msg";msg.textContent="Loading your pass...";btn.classList.add("hide");
+  try{
+    const x=await Promise.race([fbGet(ref(db,"passes/"+tk)),new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),12000))]);
+    if(!x.exists()){msg.className="msg er";msg.textContent="This pass link is not valid.";return}
+    const rec=x.val();
+    $("pubName").textContent=rec.name;$("pubEvent").textContent=EVENT.date+"  |  "+EVENT.place;$("pubNo").textContent="Pass no. "+tk.slice(-6);$("pubQr").src=qrCanvas(tk).toDataURL("image/png");
+    msg.textContent="";btn.classList.remove("hide");
+    btn.onclick=async()=>{btn.disabled=true;try{await download(tk,rec)}catch(e){msg.className="msg er";msg.textContent="Could not create the PDF. "+why(e)}finally{btn.disabled=false}}
+  }catch(e){msg.className="msg er";msg.textContent=why(e)}
+}
+function route(){
+  const m=PASSHASH.exec(location.hash);
+  if(m){showPublic(m[1].toUpperCase());return}
+  $("pub").classList.add("hide");$("conn").classList.remove("hide");show();
+}
+window.addEventListener("hashchange",route);
+route();
 </script></body></html>
