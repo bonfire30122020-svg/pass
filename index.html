@@ -103,7 +103,8 @@ select{width:100%;height:50px;padding:0 12px;border:2px solid var(--bd);border-r
     <div><label for="pPh">PHONE NUMBER</label><input type="tel" id="pPh" autocomplete="off" inputmode="tel"></div>
     <div><label for="pDob">DATE OF BIRTH</label><input type="date" id="pDob"></div></div>
     <button class="full" id="issueBtn">Issue pass</button><div class="msg" id="imsg"></div>
-    <button class="g hide full" id="dlBtn" style="margin-top:6px">Download pass (PDF)</button></section>
+    <button class="g hide full" id="dlBtn" style="margin-top:6px">Download pass (PDF)</button>
+    <button class="g hide full" id="waBtn" style="margin-top:6px">Share via WhatsApp</button></section>
 
   <section id="vPasses" class="view hide">
     <div class="card" style="padding:14px"><input type="text" id="pq" placeholder="Search name, phone or pass no." autocomplete="off"></div>
@@ -170,6 +171,8 @@ const $=i=>document.getElementById(i),ITER=100000;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
 const fmt=iso=>new Date(iso).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"});
+const fmtDob=iso=>{if(!iso)return "-";const d=new Date(iso+"T00:00:00");return isNaN(d)?iso:d.toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})};
+const calcAge=iso=>{if(!iso)return "-";const b=new Date(iso+"T00:00:00");if(isNaN(b))return "-";const n=new Date();let a=n.getFullYear()-b.getFullYear();const m=n.getMonth()-b.getMonth();if(m<0||(m===0&&n.getDate()<b.getDate()))a--;return a>=0?a:"-"};
 async function kdf(pw,salt){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveBits"]);
   return hex(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:new TextEncoder().encode(salt),iterations:ITER},k,256))}
 const rnd=()=>hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -236,17 +239,25 @@ function tab(t){
 /* issue + pdf */
 let last=null;
 async function issue(){
-  const u=sess(),m=$("imsg");m.className="msg er";$("dlBtn").classList.add("hide");
+  const u=sess(),m=$("imsg");m.className="msg er";$("dlBtn").classList.add("hide");$("waBtn").classList.add("hide");
   if(!u||!u.issue){m.textContent="You do not have permission to issue passes.";return}
   const name=$("pName").value.trim(),ph=$("pPh").value.replace(/[\s-]/g,""),dob=$("pDob").value;
   if(name.length<2){m.textContent="Name is required.";return}
   if(!/^\+?\d{10,15}$/.test(ph)){m.textContent="Enter a valid phone number (10 to 15 digits).";return}
   if(!dob||new Date(dob)>=new Date()){m.textContent="Enter a valid date of birth.";return}
-  const tk=token(),rec={name,phone:ph,dob,issuedBy:u.name,issuedById:u.id,issuedAt:new Date().toISOString()};
   $("issueBtn").disabled=true;
+  try{
+    const existing=await store.list("passes");
+    const samePhone=existing.filter(p=>p.phone===ph);
+    const exact=samePhone.find(p=>p.name.trim().toLowerCase()===name.toLowerCase()&&p.dob===dob);
+    if(exact){m.textContent="A pass with this exact name, phone and date of birth is already issued (Pass no. "+exact.id.slice(-6)+"). Not creating a duplicate.";$("issueBtn").disabled=false;return}
+    if(samePhone.length&&!confirm("This phone number is already used for "+samePhone.length+" existing pass"+(samePhone.length>1?"es":"")+". Issue another pass with this phone number anyway?")){
+      m.textContent="Not issued. This phone number is already in use.";$("issueBtn").disabled=false;return}
+  }catch(e){m.textContent="Could not check existing passes. "+why(e);$("issueBtn").disabled=false;return}
+  const tk=token(),rec={name,phone:ph,dob,issuedBy:u.name,issuedById:u.id,issuedAt:new Date().toISOString()};
   try{await store.put("passes",tk,rec)}catch(e){m.textContent="Could not save the pass. "+why(e);$("issueBtn").disabled=false;return}
   $("issueBtn").disabled=false;last={tk,rec};m.className="msg ok";m.textContent="Pass issued for "+name+".";
-  $("dlBtn").classList.remove("hide");["pName","pPh","pDob"].forEach(i=>$(i).value="");
+  $("dlBtn").classList.remove("hide");$("waBtn").classList.remove("hide");["pName","pPh","pDob"].forEach(i=>$(i).value="");
 }
 function qrCanvas(text){const q=qrcode(0,"M");q.addData(text);q.make();const n=q.getModuleCount(),s=8,c=document.createElement("canvas");c.width=c.height=(n+4)*s;
   const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.fillStyle="#000";
@@ -267,28 +278,61 @@ async function stampImg(sc){
   const line=(t,y)=>{let n=58;x.font=F(600,n);while(x.measureText(t).width>1240&&n>26){n-=3;x.font=F(600,n)}x.fillText(t,720,y)};
   line(fmt(sc.at),188);line("Verified by "+(sc.by||"staff"),250);
   return c.toDataURL("image/png")}
-async function download(tk,rec){
+async function buildPassPdf(tk,rec){
   let sc=null;
-  try{sc=await store.get("scans",tk)}catch(e){if(!confirm("Cannot check verification status (offline). Download anyway?"))return}
+  try{sc=await store.get("scans",tk)}catch(e){if(!confirm("Cannot check verification status (offline). Download anyway?"))return null}
   const {jsPDF}=window.jspdf,d=new jsPDF({unit:"mm",format:[105,148]});
   d.setFillColor(255,246,233);d.rect(0,0,105,148,"F");
   const a=[255,182,39],b=[181,23,158];
   for(let i=0;i<56;i++){const t=i/55;d.setFillColor(...a.map((v,k)=>Math.round(v+(b[k]-v)*t)));d.rect(0,i*.9,105,1,"F")}
   d.setFillColor(255,255,255);d.roundedRect(8,14,89,127,5,5,"F");
   const lw=29,lh=lw*LH/LW;d.addImage(LOGO,"PNG",52.5-lw/2,16,lw,lh);
-  let y=16+lh+5.5;d.setFont("helvetica","bold");d.setFontSize(11);d.setTextColor(181,23,158);d.text("ENTRY PASS",52.5,y,{align:"center",charSpace:1.6});
+  let y=16+lh+5.5;d.setFont("helvetica","bold");d.setFontSize(11);d.setTextColor(181,23,158);
+  const title="ENTRY PASS",cs=1.6,tw=d.getTextWidth(title)+cs*(title.length-1);
+  d.text(title,52.5-tw/2,y,{charSpace:cs});
   d.addImage(await txtImg(rec.name,110,"#2a1810",170,"700"),"PNG",13.5,y+2,78,78*170/1400);
-  y+=2+9.5+1;const by=rec.issuedById===ADMIN.id?"Admin":rec.issuedBy;
-  d.addImage(await txtImg("Issued by "+by+"  |  "+fmt(rec.issuedAt),50,"#8a6f5f",100,"500"),"PNG",13.5,y,78,78*100/1400);
-  y+=5.6+3;d.setDrawColor(235,200,165);d.setLineWidth(.4);d.setLineDashPattern([1.6,1.6],0);d.line(14,y,91,y);d.setLineDashPattern([],0);
+  y+=2+9.5;
+  if(sc){
+    /* verified: reveal full details, including who issued it and the person's age */
+    const by=rec.issuedById===ADMIN.id?"Admin":rec.issuedBy,age=calcAge(rec.dob);
+    const l1="Phone "+(rec.phone||"-")+"   |   DOB "+fmtDob(rec.dob)+"  (Age "+age+")";
+    const l2="Issued by "+by+"   |   Issued "+fmt(rec.issuedAt);
+    y+=2;d.addImage(await txtImg(l1,42,"#8a6f5f",80,"500"),"PNG",13.5,y,78,78*80/1400);
+    y+=4.1;d.addImage(await txtImg(l2,42,"#8a6f5f",80,"500"),"PNG",13.5,y,78,78*80/1400);
+    y+=4.1+2.6;
+  }else{
+    /* not yet verified: keep issuer details hidden on the printed pass */
+    y+=3.6;
+  }
+  d.setDrawColor(235,200,165);d.setLineWidth(.4);d.setLineDashPattern([1.6,1.6],0);d.line(14,y,91,y);d.setLineDashPattern([],0);
   d.setFillColor(255,246,233);d.circle(8,y,3.4,"F");d.circle(97,y,3.4,"F");
   y+=4.5;d.addImage(qrCanvas(tk).toDataURL("image/png"),"PNG",34.5,y,36,36);
   if(sc)d.setDrawColor(31,157,85);else d.setDrawColor(247,147,30);
   d.setLineWidth(.8);d.roundedRect(32.5,y-2,40,40,3,3,"S");
-  y+=42.5;d.setFont("helvetica","normal");d.setFontSize(8);d.setTextColor(138,111,95);d.text("Pass no. "+tk.slice(-6),52.5,y,{align:"center"});
+  y+=sc?39.5:42.5;d.setFont("helvetica","normal");d.setFontSize(8);d.setTextColor(138,111,95);d.text("Pass no. "+tk.slice(-6),52.5,y,{align:"center"});
   if(sc)d.addImage(await stampImg(sc),"PNG",16.5,y+2.2,72,72*340/1440);else d.text("Show this pass at the gate for verification",52.5,y+7,{align:"center"});
   d.setFillColor(181,23,158);d.rect(0,141,105,7,"F");d.setTextColor(255,255,255);d.setFontSize(7);d.text("NON-TRANSFERABLE  |  VERIFIED AT THE GATE ONLY",52.5,145.4,{align:"center"});
-  d.save("bonfire-pass-"+rec.name.replace(/[^\w]+/g,"-").toLowerCase()+(sc?"-verified":"")+".pdf");
+  const fname="bonfire-pass-"+rec.name.replace(/[^\w]+/g,"-").toLowerCase()+(sc?"-verified":"")+".pdf";
+  return {d,sc,fname};
+}
+async function download(tk,rec){
+  const r=await buildPassPdf(tk,rec);if(!r)return;
+  r.d.save(r.fname);
+}
+async function sharePass(tk,rec){
+  const r=await buildPassPdf(tk,rec);if(!r)return;
+  const {d,fname}=r;
+  try{
+    const blob=d.output("blob"),file=new File([blob],fname,{type:"application/pdf"});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      await navigator.share({files:[file],title:"Bonfire Entry Pass",text:"Entry pass for "+rec.name+" (Pass no. "+tk.slice(-6)+")"});
+      return;
+    }
+  }catch(e){if(e&&e.name==="AbortError")return}
+  /* fallback: browser can't share a file directly, so download it and open WhatsApp with a message */
+  d.save(fname);
+  const msg="Bonfire entry pass for "+rec.name+" (Pass no. "+tk.slice(-6)+"). The PDF has been downloaded on this device \u2014 please attach it here.";
+  window.open("https://wa.me/?text="+encodeURIComponent(msg),"_blank");
 }
 let subs=[];function unsub(){subs.forEach(f=>f());subs=[]}
 let drawP=null,pFil="all";
@@ -304,7 +348,7 @@ function renderPasses(){
     const by=p=>p.issuedById===ADMIN.id?"Admin":p.issuedBy,kv=(k,v)=>`<span>${k}</span><b>${esc(v)}</b>`;
     b.innerHTML=ps.length?ps.slice(0,200).map((p,i)=>{const e=Sc[p.id];return `<div class="pcard ${e?"in":""}"><div class="ph"><div class="av">${esc([...p.name][0].toUpperCase())}</div><div class="nm">${esc(p.name)}</div><span class="st ${e?"u":""}">${e?"Entered":"Not used"}</span></div>
       <div class="dg">${kv("Phone",p.phone||"-")}${kv("Issued",fmt(p.issuedAt))}${kv("Issued by",by(p))}${e?kv("Entered at",fmt(e.at))+kv("Verified by",e.by||"staff"):""}${kv("Pass no.",p.id.slice(-6))}</div>
-      <div class="acts"><button class="g sm" data-i="${i}">Download PDF</button>${u.admin?`<button class="d sm" data-d="${esc(p.id)}">Delete</button>`:""}</div></div>`}).join("")+(ps.length>200?'<div class="empty">Showing first 200. Use search to narrow down.</div>':""):`<div class="empty">${q||pFil!=="all"?"No match.":"No passes yet."}</div>`;
+      <div class="acts"><button class="g sm" data-i="${i}">Download PDF</button><button class="g sm" data-w="${i}">WhatsApp</button>${u.admin?`<button class="d sm" data-d="${esc(p.id)}">Delete</button>`:""}</div></div>`}).join("")+(ps.length>200?'<div class="empty">Showing first 200. Use search to narrow down.</div>':""):`<div class="empty">${q||pFil!=="all"?"No match.":"No passes yet."}</div>`;
   };
   const bad=e=>{b.innerHTML='<div class="empty er">'+esc(why(e))+'</div>'};
   subs.push(onValue(ref(db,"passes"),x=>{P=x.val()||{};drawP()},bad));
@@ -321,7 +365,7 @@ function stopCam(){
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}trk=null;
   $("scanbox").classList.add("hide");$("scanbox").classList.remove("ok");$("torchBtn").classList.add("hide");$("torchBtn").textContent="Torch on";$("camBtn").textContent="Start camera"}
 function resumeScan(){
-  $("result").innerHTML="";$("scanbox").classList.remove("ok");$("hint").textContent="Point the camera at the QR code";paused=false;lastCode="";
+  $("result").innerHTML="";$("scanbox").classList.remove("ok");$("hint").textContent="Point the camera at the QR code";paused=false;
   if(!stream)startCam()}
 async function toggleTorch(){
   if(!trk)return;torchOn=!torchOn;
@@ -329,7 +373,6 @@ async function toggleTorch(){
 async function startCam(){
   const cm=$("cmsg");cm.textContent="";
   if(stream){resumeScan();return}
-  $("result").innerHTML="";
   if(!window.isSecureContext||(location.protocol!=="https:"&&location.hostname!=="localhost")||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){cm.textContent="Live camera is blocked because this page was opened from a file or app, not an https link. Host the file online, or tap \"Scan using phone camera app\" now.";return}
   const id=++sid;
   try{
@@ -364,6 +407,7 @@ async function loop(id){
     if(t&&!(t===lastCode&&now-lastCodeT<4000)){
       lastCode=t;lastCodeT=now;paused=true;$("scanbox").classList.add("ok");$("hint").textContent="Checking...";beep();
       await verify(t);
+      if(id===sid&&paused&&!$("nextBtn"))setTimeout(()=>{if(id===sid&&paused&&!$("nextBtn"))resumeScan()},2200);
     }
   }
   if(id===sid&&stream)raf=requestAnimationFrame(()=>loop(id));
@@ -383,14 +427,16 @@ async function verify(code){
   const u=sess(),out=$("result");code=String(code).trim().toUpperCase();$("manual").value="";
   if(!u||!u.scan){out.innerHTML="";return}
   if(busy)return;busy=true;out.innerHTML="";
-  const box=(cls,h)=>{out.innerHTML=`<div class="res ${cls}">${h}<button style="margin-top:12px" id="nextBtn">Scan next</button></div>`;$("nextBtn").onclick=resumeScan;stopCam()};
+  const box=(cls,h)=>{out.innerHTML=`<div class="res ${cls}">${h}</div>`};
   try{
     const p=TOK.test(code)?await store.get("passes",code):null;
     if(!p){box("bad","<strong class='er'>INVALID PASS</strong>");return}
     const rr=await store.claim(code,{at:new Date().toISOString(),by:u.name,byId:u.id}),s=rr.val,dup=!rr.first;
     const f=(k,v)=>`<dt>${k}</dt><dd>${esc(v)}</dd>`;
     box(dup?"bad":"okk",(dup?`<strong class="er">ALREADY USED at ${esc(fmt(s.at))} by ${esc(s.by||"")}</strong>`:`<strong class="ok">VALID. Entry registered ${esc(fmt(s.at))}</strong>`)+
-      "<dl style='margin:0'>"+f("Name",p.name)+f("Date of birth",p.dob)+f("Phone",p.phone)+f("Issued by",p.issuedBy)+f("Issued on",fmt(p.issuedAt))+"</dl>");
+      "<dl style='margin:0'>"+f("Name",p.name)+f("Date of birth",p.dob)+f("Age",calcAge(p.dob))+f("Phone",p.phone)+f("Issued by",p.issuedBy)+f("Issued on",fmt(p.issuedAt))+"</dl>"+
+      `<button style="margin-top:12px" id="nextBtn">Scan next</button>`);
+    $("nextBtn").onclick=resumeScan;
   }catch(e){box("bad","<strong class='er'>Lookup failed. "+esc(why(e))+"</strong>")}
   finally{busy=false}
 }
@@ -617,11 +663,12 @@ async function userAct(e){
 
 $("loginBtn").onclick=login;["uid","pw"].forEach(i=>$(i).addEventListener("keydown",e=>{if(e.key==="Enter")login()}));
 $("logout").onclick=()=>{sess(null);show()};$("tabs").onclick=e=>{const b=e.target.closest("button[data-t]");if(b)tab(b.dataset.t)};
-$("issueBtn").onclick=issue;$("dlBtn").onclick=()=>last&&download(last.tk,last.rec);
+$("issueBtn").onclick=issue;$("dlBtn").onclick=()=>last&&download(last.tk,last.rec);$("waBtn").onclick=()=>last&&sharePass(last.tk,last.rec);
 $("plist").onclick=async e=>{
   const u=sess(),dl=e.target.closest("button[data-d]");
   if(dl){if(!u||!u.admin)return;const id=dl.dataset.d;if(!confirm("Delete this pass? Its QR will stop working and its entry record is removed."))return;
     try{await store.del("passes",id);await store.del("scans",id)}catch(err){alert("Could not delete. "+why(err))}return}
+  const w=e.target.closest("button[data-w]");if(w){const p=window._ps[+w.dataset.w];sharePass(p.id,p);return}
   const b=e.target.closest("button[data-i]");if(b){const p=window._ps[+b.dataset.i];download(p.id,p)}};
 $("camBtn").onclick=()=>stream?stopCam():startCam();$("torchBtn").onclick=toggleTorch;$("expBar").onclick=e=>{const b=e.target.closest("button[data-x],button[data-c]");if(!b)return;if(b.dataset.x)exportPdf(b.dataset.x,b);else exportCsv(b.dataset.c)};$("photoBtn").onclick=()=>$("photo").click();$("photo").onchange=e=>scanPhoto(e.target.files[0]);$("verBtn").onclick=()=>verify($("manual").value);$("manual").addEventListener("keydown",e=>{if(e.key==="Enter")verify($("manual").value)});
 $("eq").oninput=()=>drawE&&drawE();$("pq").oninput=()=>drawP&&drawP();
