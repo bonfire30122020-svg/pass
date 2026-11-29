@@ -327,14 +327,18 @@ async function download(tk,rec){
 async function sharePass(tk,rec){
   const num=waNumber(rec.phone);
   if(!num){alert("This pass has no valid WhatsApp number.");return}
-  /* open the tab now, inside the tap, so popup blockers allow it; it is pointed at the chat once the PDF is ready */
-  const w=window.open("about:blank","_blank");
-  const r=await buildPassPdf(tk,rec);
-  if(!r){if(w)w.close();return}
-  r.d.save(r.fname);
-  const msg="Hello "+rec.name+", here is your Bonfire entry pass for "+EVENT.date+" at "+EVENT.place+" (Pass no. "+tk.slice(-6)+"). Please show the attached PDF at the gate.";
-  const url="https://wa.me/"+num+"?text="+encodeURIComponent(msg);
-  if(w)w.location.href=url;else window.location.href=url;
+  /* copy the owner's number first (needs the tap), so it can be pasted into WhatsApp's search to pick the right chat */
+  try{navigator.clipboard.writeText("+"+num).catch(()=>{})}catch(e){}
+  const r=await buildPassPdf(tk,rec);if(!r)return;
+  const {d,fname}=r,msg="Hello "+rec.name+", here is your Bonfire entry pass for "+EVENT.date+" at "+EVENT.place+" (Pass no. "+tk.slice(-6)+"). Please show this PDF at the gate.";
+  try{
+    /* phone/tablet: opens the share sheet with the PDF already attached; choose WhatsApp, then the person */
+    const file=new File([d.output("blob")],fname,{type:"application/pdf"});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text:msg});return}
+  }catch(e){if(e&&e.name==="AbortError")return}
+  /* desktop / browsers that cannot share files: download the PDF and open the chat with the number; attach the PDF by hand */
+  d.save(fname);
+  window.open("https://wa.me/"+num+"?text="+encodeURIComponent(msg),"_blank");
 }
 let subs=[];function unsub(){subs.forEach(f=>f());subs=[]}
 let drawP=null,pFil="all";
