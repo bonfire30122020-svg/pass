@@ -206,6 +206,7 @@ const store={
  async put(c,id,v){need();await fbSet(ref(db,c+"/"+id),v)},
  async upd(c,id,v){need();await fbUpdate(ref(db,c+"/"+id),v)},
  async del(c,id){need();await fbRemove(ref(db,c+"/"+id))},
+ async markDelivered(code,ns){need();const r=await runTransaction(ref(db,"deliveries/"+code),cur=>cur===null?ns:undefined);return r.committed?{first:true,val:ns}:{first:false,val:r.snapshot.val()}},
  async claim(code,ns){need();const r=await runTransaction(ref(db,"scans/"+code),cur=>cur===null?ns:undefined);return r.committed?{first:true,val:ns}:{first:false,val:r.snapshot.val()}}};
 
 /* session */
@@ -351,22 +352,39 @@ function sharePass(tk,rec){
 let subs=[];function unsub(){subs.forEach(f=>f());subs=[]}
 let drawP=null,pFil="all";
 function renderPasses(){
-  unsub();const u=sess(),b=$("plist");let P={},Sc={};b.innerHTML='<div class="empty">Loading...</div>';
+  unsub();const u=sess(),b=$("plist");let P={},Sc={},Dv={};b.innerHTML='<div class="empty">Loading...</div>';
   drawP=()=>{
     const q=$("pq").value.trim().toLowerCase();
     const mine=Object.entries(P).map(([id,v])=>({id,...v})).filter(p=>u.admin||u.viewAll||p.issuedById===u.id).sort((x,y)=>y.issuedAt.localeCompare(x.issuedAt));
     const n=mine.filter(p=>Sc[p.id]).length;
-    $("stats").innerHTML=`<span class="chip">Issued ${mine.length}</span><span class="chip m">Entered ${n}</span><span class="chip">Not used ${mine.length-n}</span><span class="chip">${u.admin||u.viewAll?"All passes":"My passes"}</span><span class="chip">Live</span>`;
-    const hit=p=>!q||[p.name,p.phone,p.id.slice(-6),p.issuedBy,(Sc[p.id]||{}).by].some(v=>String(v||"").toLowerCase().includes(q));
+    $("stats").innerHTML=`<span class="chip">Issued ${mine.length}</span><span class="chip m">Entered ${n}</span><span class="chip">Not used ${mine.length-n}</span><span class="chip m">Delivered ${mine.filter(p=>Dv[p.id]).length}</span><span class="chip">${u.admin||u.viewAll?"All passes":"My passes"}</span><span class="chip">Live</span>`;
+    const hit=p=>!q||[p.name,p.phone,p.id.slice(-6),p.issuedBy,(Sc[p.id]||{}).by,(Dv[p.id]||{}).by].some(v=>String(v||"").toLowerCase().includes(q));
     const ps=mine.filter(p=>hit(p)&&(pFil==="all"||(pFil==="in")===!!Sc[p.id]));window._ps=ps;
     const by=p=>p.issuedById===ADMIN.id?"Admin":p.issuedBy,kv=(k,v)=>`<span>${k}</span><b>${esc(v)}</b>`;
-    b.innerHTML=ps.length?ps.slice(0,200).map((p,i)=>{const e=Sc[p.id];return `<div class="pcard ${e?"in":""}"><div class="ph"><div class="av">${esc([...p.name][0].toUpperCase())}</div><div class="nm">${esc(p.name)}</div><span class="st ${e?"u":""}">${e?"Entered":"Not used"}</span></div>
-      <div class="dg">${kv("Phone",p.phone||"-")}${kv("Age",(a=>a==="-"?a:a+" yrs")(calcAge(p.dob)))}${kv("Issued",fmt(p.issuedAt))}${kv("Issued by",by(p))}${e?kv("Entered at",fmt(e.at))+kv("Verified by",e.by||"staff"):""}${kv("Pass no.",p.id.slice(-6))}</div>
-      <div class="acts"><button class="g sm" data-i="${i}">Download PDF</button><button class="g sm" data-w="${i}">WhatsApp</button>${u.admin?`<button class="d sm" data-d="${esc(p.id)}">Delete</button>`:""}</div></div>`}).join("")+(ps.length>200?'<div class="empty">Showing first 200. Use search to narrow down.</div>':""):`<div class="empty">${q||pFil!=="all"?"No match.":"No passes yet."}</div>`;
+    b.innerHTML=ps.length?ps.slice(0,200).map((p,i)=>{const e=Sc[p.id],dv=Dv[p.id];return `<div class="pcard ${e?"in":""}"><div class="ph"><div class="av">${esc([...p.name][0].toUpperCase())}</div><div class="nm">${esc(p.name)}</div><span class="st ${e?"u":""}">${e?"Entered":"Not used"}</span></div>
+      <div style="margin-top:10px"><span class="st ${dv?"u":""}">${dv?"\u2713 Delivered by "+esc(dv.byId===ADMIN.id?"Admin":dv.by||"staff"):"Not delivered"}</span></div>
+      <div class="dg">${kv("Phone",p.phone||"-")}${kv("Age",(a=>a==="-"?a:a+" yrs")(calcAge(p.dob)))}${kv("Issued",fmt(p.issuedAt))}${kv("Issued by",by(p))}${dv?kv("Delivered at",fmt(dv.at)):""}${e?kv("Entered at",fmt(e.at))+kv("Verified by",e.by||"staff"):""}${kv("Pass no.",p.id.slice(-6))}</div>
+      <div class="acts"><button class="g sm" data-i="${i}">Download PDF</button><button class="g sm" data-w="${i}">WhatsApp</button>${dv?(u.admin?`<button class="d sm" data-u="${esc(p.id)}">Unmark delivered</button>`:""):`<button class="g sm" data-v="${i}">Mark delivered</button>`}${u.admin?`<button class="d sm" data-d="${esc(p.id)}">Delete</button>`:""}</div></div>`}).join("")+(ps.length>200?'<div class="empty">Showing first 200. Use search to narrow down.</div>':""):`<div class="empty">${q||pFil!=="all"?"No match.":"No passes yet."}</div>`;
   };
   const bad=e=>{b.innerHTML='<div class="empty er">'+esc(why(e))+'</div>'};
   subs.push(onValue(ref(db,"passes"),x=>{P=x.val()||{};drawP()},bad));
   subs.push(onValue(ref(db,"scans"),x=>{Sc=x.val()||{};drawP()},bad));
+  subs.push(onValue(ref(db,"deliveries"),x=>{Dv=x.val()||{};drawP()},bad));
+}
+/* delivered tag: any staff who can see passes may mark it once; only the admin can undo it */
+async function markDelivered(p,btn){
+  const u=sess();if(!u||!p||!(u.admin||u.issue||u.viewAll))return;
+  if(!confirm("Mark the pass of "+p.name+" as delivered? Only the admin can undo this later."))return;
+  btn.disabled=true;
+  try{const r=await store.markDelivered(p.id,{at:new Date().toISOString(),by:u.name,byId:u.id});
+    if(!r.first)alert("Already marked delivered by "+((r.val&&r.val.by)||"another user")+".")}
+  catch(e){alert("Could not mark delivered. "+why(e));btn.disabled=false}
+}
+async function unmarkDelivered(id,btn){
+  const u=sess();if(!u||!u.admin)return;
+  if(!confirm("Do you want to mark this delivered pass as not delivered?"))return;
+  btn.disabled=true;
+  try{await store.del("deliveries",id)}catch(e){alert("Could not unmark. "+why(e));btn.disabled=false}
 }
 
 /* scan */
@@ -681,7 +699,9 @@ $("issueBtn").onclick=issue;$("dlBtn").onclick=()=>last&&download(last.tk,last.r
 $("plist").onclick=async e=>{
   const u=sess(),dl=e.target.closest("button[data-d]");
   if(dl){if(!u||!u.admin)return;const id=dl.dataset.d;if(!confirm("Delete this pass? Its QR will stop working and its entry record is removed."))return;
-    try{await store.del("passes",id);await store.del("scans",id)}catch(err){alert("Could not delete. "+why(err))}return}
+    try{await store.del("passes",id);await store.del("scans",id);await store.del("deliveries",id)}catch(err){alert("Could not delete. "+why(err))}return}
+  const mk=e.target.closest("button[data-v]");if(mk){markDelivered(window._ps[+mk.dataset.v],mk);return}
+  const um=e.target.closest("button[data-u]");if(um){unmarkDelivered(um.dataset.u,um);return}
   const w=e.target.closest("button[data-w]");if(w){const p=window._ps[+w.dataset.w];sharePass(p.id,p);return}
   const b=e.target.closest("button[data-i]");if(b){const p=window._ps[+b.dataset.i];download(p.id,p)}};
 $("camBtn").onclick=()=>stream?stopCam():startCam();$("torchBtn").onclick=toggleTorch;$("expBar").onclick=e=>{const b=e.target.closest("button[data-x],button[data-c]");if(!b)return;if(b.dataset.x)exportPdf(b.dataset.x,b);else exportCsv(b.dataset.c)};$("photoBtn").onclick=()=>$("photo").click();$("photo").onchange=e=>scanPhoto(e.target.files[0]);$("verBtn").onclick=()=>verify($("manual").value);$("manual").addEventListener("keydown",e=>{if(e.key==="Enter")verify($("manual").value)});
