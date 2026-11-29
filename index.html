@@ -104,7 +104,7 @@ select{width:100%;height:50px;padding:0 12px;border:2px solid var(--bd);border-r
     <div><label for="pDob">DATE OF BIRTH</label><input type="date" id="pDob"></div></div>
     <button class="full" id="issueBtn">Issue pass</button><div class="msg" id="imsg"></div>
     <button class="g hide full" id="dlBtn" style="margin-top:6px">Download pass (PDF)</button>
-    <button class="g hide full" id="waBtn" style="margin-top:6px">Share via WhatsApp</button></section>
+    <button class="g hide full" id="waBtn" style="margin-top:6px">Send via WhatsApp</button></section>
 
   <section id="vPasses" class="view hide">
     <div class="card" style="padding:14px"><input type="text" id="pq" placeholder="Search name, phone or pass no." autocomplete="off"></div>
@@ -236,6 +236,10 @@ function tab(t){
   if(t!=="Scan")stopCam();unsub();if(t==="Passes")renderPasses();if(t==="Users")renderUsers();if(t==="Profile")loadProfile();if(t==="Entries")renderEntries();if(t==="Scan")startCam();
 }
 
+/* event details printed on every pass and used in the WhatsApp message */
+const EVENT={date:"27/12/2026",place:"RP'S BACKYARD"};
+/* wa.me needs digits only with country code; 10-digit numbers are treated as Indian (+91) */
+function waNumber(ph){let n=String(ph||"").replace(/\D/g,"");if(n.length===11&&n[0]==="0")n=n.slice(1);if(n.length===10)n="91"+n;return /^\d{11,15}$/.test(n)?n:""}
 /* issue + pdf */
 let last=null;
 async function issue(){
@@ -286,12 +290,13 @@ async function buildPassPdf(tk,rec){
   const a=[255,182,39],b=[181,23,158];
   for(let i=0;i<56;i++){const t=i/55;d.setFillColor(...a.map((v,k)=>Math.round(v+(b[k]-v)*t)));d.rect(0,i*.9,105,1,"F")}
   d.setFillColor(255,255,255);d.roundedRect(8,14,89,127,5,5,"F");
-  const lw=29,lh=lw*LH/LW;d.addImage(LOGO,"PNG",52.5-lw/2,16,lw,lh);
+  const lw=22,lh=lw*LH/LW;d.addImage(LOGO,"PNG",52.5-lw/2,16,lw,lh);
   let y=16+lh+5.5;d.setFont("helvetica","bold");d.setFontSize(11);d.setTextColor(181,23,158);
   const title="ENTRY PASS",cs=1.6,tw=d.getTextWidth(title)+cs*(title.length-1);
   d.text(title,52.5-tw/2,y,{charSpace:cs});
   d.addImage(await txtImg(rec.name,110,"#2a1810",170,"700"),"PNG",13.5,y+2,78,78*170/1400);
   y+=2+9.5;
+  d.addImage(await txtImg(EVENT.date+"   |   "+EVENT.place,56,"#B5179E",80,"700"),"PNG",13.5,y,78,78*80/1400);y+=4.6;
   if(sc){
     /* verified: reveal full details, including who issued it and the person's age */
     const by=rec.issuedById===ADMIN.id?"Admin":rec.issuedBy,age=calcAge(rec.dob);
@@ -320,19 +325,16 @@ async function download(tk,rec){
   r.d.save(r.fname);
 }
 async function sharePass(tk,rec){
-  const r=await buildPassPdf(tk,rec);if(!r)return;
-  const {d,fname}=r;
-  try{
-    const blob=d.output("blob"),file=new File([blob],fname,{type:"application/pdf"});
-    if(navigator.canShare&&navigator.canShare({files:[file]})){
-      await navigator.share({files:[file],title:"Bonfire Entry Pass",text:"Entry pass for "+rec.name+" (Pass no. "+tk.slice(-6)+")"});
-      return;
-    }
-  }catch(e){if(e&&e.name==="AbortError")return}
-  /* fallback: browser can't share a file directly, so download it and open WhatsApp with a message */
-  d.save(fname);
-  const msg="Bonfire entry pass for "+rec.name+" (Pass no. "+tk.slice(-6)+"). The PDF has been downloaded on this device \u2014 please attach it here.";
-  window.open("https://wa.me/?text="+encodeURIComponent(msg),"_blank");
+  const num=waNumber(rec.phone);
+  if(!num){alert("This pass has no valid WhatsApp number.");return}
+  /* open the tab now, inside the tap, so popup blockers allow it; it is pointed at the chat once the PDF is ready */
+  const w=window.open("about:blank","_blank");
+  const r=await buildPassPdf(tk,rec);
+  if(!r){if(w)w.close();return}
+  r.d.save(r.fname);
+  const msg="Hello "+rec.name+", here is your Bonfire entry pass for "+EVENT.date+" at "+EVENT.place+" (Pass no. "+tk.slice(-6)+"). Please show the attached PDF at the gate.";
+  const url="https://wa.me/"+num+"?text="+encodeURIComponent(msg);
+  if(w)w.location.href=url;else window.location.href=url;
 }
 let subs=[];function unsub(){subs.forEach(f=>f());subs=[]}
 let drawP=null,pFil="all";
@@ -347,7 +349,7 @@ function renderPasses(){
     const ps=mine.filter(p=>hit(p)&&(pFil==="all"||(pFil==="in")===!!Sc[p.id]));window._ps=ps;
     const by=p=>p.issuedById===ADMIN.id?"Admin":p.issuedBy,kv=(k,v)=>`<span>${k}</span><b>${esc(v)}</b>`;
     b.innerHTML=ps.length?ps.slice(0,200).map((p,i)=>{const e=Sc[p.id];return `<div class="pcard ${e?"in":""}"><div class="ph"><div class="av">${esc([...p.name][0].toUpperCase())}</div><div class="nm">${esc(p.name)}</div><span class="st ${e?"u":""}">${e?"Entered":"Not used"}</span></div>
-      <div class="dg">${kv("Phone",p.phone||"-")}${kv("Issued",fmt(p.issuedAt))}${kv("Issued by",by(p))}${e?kv("Entered at",fmt(e.at))+kv("Verified by",e.by||"staff"):""}${kv("Pass no.",p.id.slice(-6))}</div>
+      <div class="dg">${kv("Phone",p.phone||"-")}${kv("Age",(a=>a==="-"?a:a+" yrs")(calcAge(p.dob)))}${kv("Issued",fmt(p.issuedAt))}${kv("Issued by",by(p))}${e?kv("Entered at",fmt(e.at))+kv("Verified by",e.by||"staff"):""}${kv("Pass no.",p.id.slice(-6))}</div>
       <div class="acts"><button class="g sm" data-i="${i}">Download PDF</button><button class="g sm" data-w="${i}">WhatsApp</button>${u.admin?`<button class="d sm" data-d="${esc(p.id)}">Delete</button>`:""}</div></div>`}).join("")+(ps.length>200?'<div class="empty">Showing first 200. Use search to narrow down.</div>':""):`<div class="empty">${q||pFil!=="all"?"No match.":"No passes yet."}</div>`;
   };
   const bad=e=>{b.innerHTML='<div class="empty er">'+esc(why(e))+'</div>'};
