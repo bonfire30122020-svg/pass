@@ -30,6 +30,7 @@ body::before{content:"";position:fixed;inset:-20%;z-index:-2;background:radial-g
 h1{font-family:"Playfair Display",Georgia,serif;font-size:24px;margin:0 0 4px}h2{font-family:"Playfair Display",Georgia,serif;font-size:19px;margin:0 0 6px}
 .s{color:var(--mut);font-size:13px;margin:0 0 10px}
 label{display:block;font-size:12px;font-weight:600;color:var(--mut);margin:14px 0 5px;letter-spacing:.03em}
+.pwwrap{position:relative;display:block}.pwwrap input{padding-right:64px}.pwtg{position:absolute;right:8px;top:50%;transform:translateY(-50%);height:34px;padding:0 10px;border:0;border-radius:10px;background:transparent;color:var(--ink);font:600 12px Poppins,system-ui,sans-serif;cursor:pointer;opacity:.7}.pwtg:hover{opacity:1;background:rgba(0,0,0,.05)}
 input[type=text],input[type=password],input[type=tel],input[type=date]{width:100%;height:50px;padding:0 14px;border:2px solid var(--bd);border-radius:14px;background:#fffdf9;color:var(--ink);font:500 16px Poppins,system-ui,sans-serif;transition:.2s}
 input:focus{outline:0;border-color:var(--or);box-shadow:0 0 0 4px #f7931e2e}
 .ck{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}.ck label{margin:0;display:flex;gap:8px;align-items:center;padding:10px 12px;border:2px solid var(--bd);border-radius:12px;font-size:13px;color:var(--ink);letter-spacing:0}
@@ -740,4 +741,11 @@ function route(){
 }
 window.addEventListener("hashchange",route);
 route();
-</script></body></html>
+</script><script>
+document.querySelectorAll('input[type=password]').forEach(function(i){
+  var w=document.createElement('span');w.className='pwwrap';i.parentNode.insertBefore(w,i);w.appendChild(i);
+  var b=document.createElement('button');b.type='button';b.className='pwtg';b.textContent='Show';b.setAttribute('aria-label','Show password');
+  b.onclick=function(){var h=i.type==='password';i.type=h?'text':'password';b.textContent=h?'Hide':'Show';b.setAttribute('aria-label',h?'Hide password':'Show password')};
+  w.appendChild(b)});
+</script>
+</body></html>
