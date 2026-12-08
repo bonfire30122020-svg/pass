@@ -666,7 +666,7 @@ async function addUser(){
   const name=$("nName").value.trim(),ph=$("nPh").value.replace(/[\s-]/g,"").replace(/^\+/,""),is=$("nIssue").checked,sc=$("nScan").checked,va=$("nView").checked,ex=$("nExport").checked;
   if(name.length<2){m.textContent="Name is required.";return}
   if(!/^\d{10,15}$/.test(ph)){m.textContent="Enter a valid phone number (10 to 15 digits).";return}
-  if(!is&&!sc){m.textContent="Choose at least one access.";return}
+  if(!is&&!sc&&!va&&!ex){m.textContent="Tick at least one access option.";return}
   $("addUser").disabled=true;
   try{
     const us=await store.list("users");if(us.some(x=>x.phone===ph)){m.textContent="A user with this phone number already exists.";return}
@@ -683,9 +683,8 @@ async function userAct(e){
   const b=e.target.closest("button[data-a]"),u=sess();if(!b||!u||!u.admin)return;
   const id=b.dataset.i,a=b.dataset.a;
   try{const r=await store.get("users",id);if(!r)return;
-    if(a==="i"||a==="s"){const k=a==="i"?"issue":"scan",o=a==="i"?"scan":"issue";if(r[k]&&!r[o]){alert("A user needs at least one access. Disable or delete instead.");return}r[k]=!r[k]}
-    if(a==="v")r.viewAll=!r.viewAll;
-    if(a==="e")r.exp=!r.exp;
+    const MAP={i:"issue",s:"scan",v:"viewAll",e:"exp"};
+    if(MAP[a]){const k=MAP[a];if(r[k]&&["issue","scan","viewAll","exp"].filter(x=>x!==k).every(x=>!r[x])){alert("A user needs at least one access ticked. Disable or delete instead.");return}r[k]=!r[k]}
     if(a==="t")r.active=!r.active;
     if(a==="x"){if(!confirm("Delete "+id+"?"))return;await store.del("users",id);try{await store.del("profiles",id)}catch(e){}return renderUsers()}
     if(a==="p"){if(!r.phone){alert("No phone number on record for this user.");return}if(!confirm("Reset the password to their phone number? They must change it after login."))return;r.salt=rnd();r.hash=await kdf(r.phone,r.salt);r.mustChange=true}
