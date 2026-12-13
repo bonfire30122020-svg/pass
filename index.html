@@ -254,7 +254,7 @@ function tab(t){
 }
 
 /* event details printed on every pass and used in the WhatsApp message */
-const EVENT={date:"27/12/2026",place:"RP'S BACKYARD"};
+const EVENT={date:"03/01/2027",place:"RP'S BACKYARD"};
 /* wa.me needs digits only with country code; 10-digit numbers are treated as Indian (+91) */
 function waNumber(ph){let n=String(ph||"").replace(/\D/g,"");if(n.length===11&&n[0]==="0")n=n.slice(1);if(n.length===10)n="91"+n;return /^\d{11,15}$/.test(n)?n:""}
 /* issue + pdf */
