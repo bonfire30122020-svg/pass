@@ -653,13 +653,13 @@ async function changePw(){
     u.must=false;sess(u);$("must").classList.add("hide");["pwCur","pwNew","pwCf"].forEach(i=>$(i).value="");m.className="msg ok";m.textContent="Password changed."}
   catch(e){m.textContent=why(e)}finally{$("savePw").disabled=false}
 }
-let lastCred="";
+let lastCred="",ucache={};
 /* users */
 async function renderUsers(){
   const b=$("ulist");b.innerHTML='<div class="empty">Loading...</div>';
-  try{const us=await store.list("users");
+  try{const us=await store.list("users");ucache={};us.forEach(r=>ucache[r.id]=r);
     b.innerHTML=us.length?us.map(r=>`<div class="pc"><div class="av">${esc([...(r.name||"?")][0].toUpperCase())}</div><div class="pi"><b>${esc(r.name)}</b><small>ID ${esc(r.id)} | ${esc(r.phone||"no phone")} | ${[r.issue&&"Issue",r.scan&&"Scan",r.viewAll&&"View all",r.exp&&"Export"].filter(Boolean).join(" + ")}</small></div><span class="st ${r.active?"u":"off"}">${r.active?"Active":"Disabled"}</span>
-      <div class="acts"><button class="g sm" data-a="i" data-i="${esc(r.id)}">${r.issue?"Remove":"Give"} issue</button><button class="g sm" data-a="s" data-i="${esc(r.id)}">${r.scan?"Remove":"Give"} scan</button><button class="g sm" data-a="v" data-i="${esc(r.id)}">${r.viewAll?"Remove":"Give"} view all</button><button class="g sm" data-a="e" data-i="${esc(r.id)}">${r.exp?"Remove":"Give"} export</button><button class="g sm" data-a="t" data-i="${esc(r.id)}">${r.active?"Disable":"Enable"}</button><button class="g sm" data-a="p" data-i="${esc(r.id)}">Reset pw</button><button class="d sm" data-a="x" data-i="${esc(r.id)}">Delete</button></div></div>`).join(""):'<div class="empty">No staff users yet.</div>'}
+      <div class="acts"><button class="g sm" data-a="c" data-i="${esc(r.id)}">Copy details</button><button class="g sm" data-a="i" data-i="${esc(r.id)}">${r.issue?"Remove":"Give"} issue</button><button class="g sm" data-a="s" data-i="${esc(r.id)}">${r.scan?"Remove":"Give"} scan</button><button class="g sm" data-a="v" data-i="${esc(r.id)}">${r.viewAll?"Remove":"Give"} view all</button><button class="g sm" data-a="e" data-i="${esc(r.id)}">${r.exp?"Remove":"Give"} export</button><button class="g sm" data-a="t" data-i="${esc(r.id)}">${r.active?"Disable":"Enable"}</button><button class="g sm" data-a="p" data-i="${esc(r.id)}">Reset pw</button><button class="d sm" data-a="x" data-i="${esc(r.id)}">Delete</button></div></div>`).join(""):'<div class="empty">No staff users yet.</div>'}
   catch(e){b.innerHTML='<div class="empty er">'+esc(why(e))+'</div>'}
 }
 async function addUser(){
@@ -683,6 +683,12 @@ async function addUser(){
 async function userAct(e){
   const b=e.target.closest("button[data-a]"),u=sess();if(!b||!u||!u.admin)return;
   const id=b.dataset.i,a=b.dataset.a;
+  if(a==="c"){const r=ucache[id];if(!r)return;
+    const acc=[r.issue&&"Issue passes",r.scan&&"Scan passes",r.viewAll&&"View all passes",r.exp&&"Export list"].filter(Boolean).join(", ");
+    const txt="Bonfire Gate Pass login\nName: "+r.name+"\nLogin ID: "+r.id+"\nPassword: "+(r.mustChange&&r.phone?r.phone+" (your phone number, change it after first login)":"the password you set (forgot it? ask the admin to reset)")+(acc?"\nAccess: "+acc:"");
+    const done=()=>{b.textContent="Copied";setTimeout(()=>{b.textContent="Copy details"},1500)};
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(done,()=>prompt("Copy these details:",txt));else prompt("Copy these details:",txt);
+    return}
   try{const r=await store.get("users",id);if(!r)return;
     const MAP={i:"issue",s:"scan",v:"viewAll",e:"exp"};
     if(MAP[a]){const k=MAP[a];if(r[k]&&["issue","scan","viewAll","exp"].filter(x=>x!==k).every(x=>!r[x])){alert("A user needs at least one access ticked. Disable or delete instead.");return}r[k]=!r[k]}
