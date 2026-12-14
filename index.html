@@ -254,7 +254,7 @@ function tab(t){
 }
 
 /* event details printed on every pass and used in the WhatsApp message */
-const EVENT={date:"03/01/2027",place:"RP'S BACKYARD"};
+const EVENT={date:"03/01/2027",time:"12:00 NOON",place:"RP'S BACKYARD"};
 /* wa.me needs digits only with country code; 10-digit numbers are treated as Indian (+91) */
 function waNumber(ph){let n=String(ph||"").replace(/\D/g,"");if(n.length===11&&n[0]==="0")n=n.slice(1);if(n.length===10)n="91"+n;return /^\d{11,15}$/.test(n)?n:""}
 /* issue + pdf */
@@ -313,7 +313,7 @@ async function buildPassPdf(tk,rec){
   d.text(title,52.5-tw/2,y,{charSpace:cs});
   d.addImage(await txtImg(rec.name,110,"#2a1810",170,"700"),"PNG",13.5,y+2,78,78*170/1400);
   y+=2+9.5;
-  d.addImage(await txtImg(EVENT.date+"   |   "+EVENT.place,56,"#B5179E",80,"700"),"PNG",13.5,y,78,78*80/1400);y+=4.6;
+  d.addImage(await txtImg(EVENT.date+"   |   "+EVENT.time+"   |   "+EVENT.place,56,"#B5179E",80,"700"),"PNG",13.5,y,78,78*80/1400);y+=4.6;
   if(sc){
     /* verified: reveal full details, including who issued it and the person's age */
     const by=rec.issuedById===ADMIN.id?"Admin":rec.issuedBy,age=calcAge(rec.dob);
@@ -347,7 +347,7 @@ function sharePass(tk,rec){
   if(location.protocol==="file:"&&!confirm("This page is opened from a file, so the pass link will not open on the person's phone. Host the file online (https) first. Send the message anyway?"))return;
   /* the link opens this same page in public pass mode (see showPublic) */
   const link=location.href.split("#")[0]+"#pass="+tk;
-  const msg="Hello "+rec.name+", here is your Bonfire entry pass for "+EVENT.date+" at "+EVENT.place+" (Pass no. "+tk.slice(-6)+").\n\nOpen your pass and download the PDF here:\n"+link+"\n\nPlease show the pass PDF at the gate.";
+  const msg="Hello "+rec.name+", here is your Bonfire entry pass for "+EVENT.date+" at "+EVENT.time+", "+EVENT.place+" (Pass no. "+tk.slice(-6)+").\n\nOpen your pass and download the PDF here:\n"+link+"\n\nPlease show the pass PDF at the gate.";
   window.open("https://wa.me/"+num+"?text="+encodeURIComponent(msg),"_blank");
 }
 let subs=[];function unsub(){subs.forEach(f=>f());subs=[]}
@@ -729,7 +729,7 @@ async function showPublic(tk){
     const x=await Promise.race([fbGet(ref(db,"passes/"+tk)),new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),12000))]);
     if(!x.exists()){msg.className="msg er";msg.textContent="This pass link is not valid.";return}
     const rec=x.val();let isUsed=true;
-    $("pubName").textContent=rec.name;$("pubEvent").textContent=EVENT.date+"  |  "+EVENT.place;$("pubNo").textContent="Pass no. "+tk.slice(-6);qr.src=qrCanvas(tk).toDataURL("image/png");
+    $("pubName").textContent=rec.name;$("pubEvent").textContent=EVENT.date+"  |  "+EVENT.time+"  |  "+EVENT.place;$("pubNo").textContent="Pass no. "+tk.slice(-6);qr.src=qrCanvas(tk).toDataURL("image/png");
     btn.onclick=async()=>{if(isUsed)return;btn.disabled=true;try{await download(tk,rec)}catch(e){msg.className="msg er";msg.textContent="Could not create the PDF. "+why(e)}finally{btn.disabled=false}};
     /* live status: once the pass is scanned at the gate this page flips to VERIFIED and the download is removed */
     pubOff=onValue(ref(db,"scans/"+tk),y=>{
