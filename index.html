@@ -92,7 +92,8 @@ select{width:100%;height:50px;padding:0 12px;border:2px solid var(--bd);border-r
   <div class="card"><h1>Welcome back</h1><p class="s">Staff sign-in for the gate pass system</p>
     <label for="uid">USER ID</label><input type="text" id="uid" autocomplete="username">
     <label for="pw">PASSWORD</label><input type="password" id="pw" autocomplete="current-password">
-    <button class="full" id="loginBtn">Sign in</button><div class="msg er" id="lmsg"></div></div>
+    <button class="full" id="loginBtn">Sign in</button><div class="msg er" id="lmsg"></div>
+    <button type="button" class="g full hide" id="fpBtn">&#128274; Use fingerprint</button></div>
   <div class="foot">Authorised staff only</div>
 </main>
 
@@ -173,6 +174,8 @@ select{width:100%;height:50px;padding:0 12px;border:2px solid var(--bd);border-r
       <label for="pwNew">NEW PASSWORD (MIN 8)</label><input type="password" id="pwNew" autocomplete="new-password">
       <label for="pwCf">CONFIRM NEW PASSWORD</label><input type="password" id="pwCf" autocomplete="new-password">
       <button class="full" id="savePw">Change password</button><div class="msg" id="pwmsg"></div></div>
+    <div class="card hide" id="fpBox"><h2>Fingerprint login</h2><p class="s">Unlock this app with your fingerprint or screen lock on this phone only. Your password is not stored.</p>
+      <button class="g full" id="fpSwitch" style="margin-top:8px"></button><div class="msg" id="fpmsg"></div></div>
     <div class="card hide" id="adminNote"><p class="s" style="margin:0">The admin password is set inside the app file and cannot be changed here.</p></div>
   </section>
   <nav class="tabs" id="tabs"></nav>
@@ -235,7 +238,7 @@ function paint(u){
   $("tabs").innerHTML=t.map(x=>`<button data-t="${x[0]}"><i>${x[1]}</i><span>${x[2]}</span></button>`).join("");return t}
 function show(){
   if(permSub){permSub();permSub=null}
-  const u=sess();$("login").classList.toggle("hide",!!u);$("app").classList.toggle("hide",!u);document.body.classList.toggle("in",!!u);stopCam();unsub();
+  const u=sess();$("login").classList.toggle("hide",!!u);$("app").classList.toggle("hide",!u);document.body.classList.toggle("in",!!u);stopCam();unsub();fpRefresh();
   if(!u)return;
   $("hello").textContent=u.name;
   const t=paint(u);
@@ -699,6 +702,43 @@ async function userAct(e){
   catch(err){alert("Update failed.")}
 }
 
+/* fingerprint / screen-lock unlock (WebAuthn, this device only; no password stored) */
+const FPK="gp_fp",b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+const fpGet=()=>{try{return JSON.parse(localStorage.getItem(FPK))}catch(e){return null}};
+const fpPut=v=>{try{v?localStorage.setItem(FPK,JSON.stringify(v)):localStorage.removeItem(FPK);return true}catch(e){return false}};
+let fpOK=false,fpBusy=false;
+(async()=>{try{fpOK=!!(window.PublicKeyCredential&&window.isSecureContext&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(e){}fpRefresh()})();
+function fpRefresh(){
+  const e=fpGet(),u=sess();
+  $("fpBtn").classList.toggle("hide",!(fpOK&&e));
+  $("fpBox").classList.toggle("hide",!(fpOK&&u));
+  if(u)$("fpSwitch").textContent=e&&e.id===u.id?"Turn off fingerprint on this phone":"Turn on fingerprint on this phone"}
+async function fpSwitch(){
+  const u=sess(),m=$("fpmsg"),e=fpGet();m.className="msg er";m.textContent="";if(!u)return;
+  if(e&&e.id===u.id){fpPut(null);fpRefresh();m.className="msg ok";m.textContent="Fingerprint login turned off on this phone.";return}
+  try{
+    const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:"Bonfire Gate Pass"},
+      user:{id:new TextEncoder().encode(u.id),name:u.id,displayName:u.name},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
+      authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required",residentKey:"discouraged"},timeout:60000}});
+    if(!c||!fpPut({id:u.id,cred:b64(c.rawId)}))throw new Error("x");
+    fpRefresh();m.className="msg ok";m.textContent="Fingerprint login is on. Use it from the sign-in screen next time."}
+  catch(x){m.textContent=x&&x.name==="NotAllowedError"?"Cancelled.":"Could not turn on fingerprint on this device."}
+}
+async function fpLogin(){
+  const e=fpGet(),m=$("lmsg");if(fpBusy||!e)return;fpBusy=true;m.textContent="";$("fpBtn").disabled=true;
+  try{
+    try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:"public-key",id:unb64(e.cred),transports:["internal"]}],userVerification:"required",timeout:60000}})}
+    catch(x){m.textContent=x&&x.name==="NotAllowedError"?"Fingerprint cancelled or not recognised.":"Fingerprint unavailable. Use your password.";return}
+    let u=null;
+    try{
+      if(e.id===ADMIN.id)u={id:ADMIN.id,name:ADMIN.name,issue:1,scan:1,admin:1};
+      else{const r=await store.get("users",e.id);if(r&&r.active)u={id:e.id,name:r.name,issue:!!r.issue,scan:!!r.scan,viewAll:!!r.viewAll,exp:!!r.exp,admin:0,must:!!r.mustChange};else{fpPut(null);fpRefresh()}}
+    }catch(x){m.textContent=why(x);return}
+    if(!u){m.textContent="This account is no longer active. Sign in with your password.";return}
+    sess(u);show();
+  }finally{fpBusy=false;$("fpBtn").disabled=false}
+}
+$("fpBtn").onclick=fpLogin;$("fpSwitch").onclick=fpSwitch;
 $("loginBtn").onclick=login;["uid","pw"].forEach(i=>$(i).addEventListener("keydown",e=>{if(e.key==="Enter")login()}));
 $("logout").onclick=()=>{sess(null);show()};$("tabs").onclick=e=>{const b=e.target.closest("button[data-t]");if(b)tab(b.dataset.t)};
 $("issueBtn").onclick=issue;$("dlBtn").onclick=()=>last&&download(last.tk,last.rec);$("waBtn").onclick=()=>last&&sharePass(last.tk,last.rec);
