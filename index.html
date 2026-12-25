@@ -81,6 +81,18 @@ select{width:100%;height:50px;padding:0 12px;border:2px solid var(--bd);border-r
 .scanbox.ok .frame::before{border-color:#3ddc84}.scanbox.ok .frame i{display:none}
 .hint{position:absolute;left:0;right:0;bottom:12px;text-align:center;color:#fff;font-size:13px;font-weight:600;text-shadow:0 1px 6px #000}
 .hide{display:none!important}
+/* quick transitions (transitions.dev button loading, no spinner delay) */
+.t-loading-btn{position:relative;touch-action:manipulation}
+.t-loading-btn-label,.t-loading-btn-icon{display:block;transition:opacity .15s ease-in-out,scale .15s ease-in-out,filter .15s ease-in-out}
+.t-loading-btn-icon{position:absolute;inset:0;display:grid;place-items:center;opacity:0;scale:.6;filter:blur(2px)}
+.t-loading-btn[data-state="loading"] .t-loading-btn-label{opacity:0;scale:.6;filter:blur(2px)}
+.t-loading-btn[data-state="loading"] .t-loading-btn-icon{opacity:1;scale:1;filter:blur(0)}
+.t-loading-btn[data-state="loading"]:disabled{opacity:1}
+.t-loading-btn-icon i{width:20px;height:20px;border-radius:50%;border:3px solid var(--bd);border-top-color:var(--mg);animation:spin .7s linear infinite}
+@keyframes spin{to{rotate:360deg}}
+body.fp::before,body.fp .glow,body.fp .hero .logo,body.fp #embers span{animation-play-state:paused}
+#app .hd,#app .view,#app .card{animation-duration:.25s;animation-timing-function:cubic-bezier(.22,1,.36,1)}
+@media (prefers-reduced-motion:reduce){.t-loading-btn-label,.t-loading-btn-icon{scale:none!important;filter:none!important}}
 @media (prefers-reduced-motion:reduce){*,::before{animation:none!important;transition:none!important}}
 </style></head><body>
 
@@ -93,7 +105,7 @@ select{width:100%;height:50px;padding:0 12px;border:2px solid var(--bd);border-r
     <label for="uid">USER ID</label><input type="text" id="uid" autocomplete="username">
     <label for="pw">PASSWORD</label><input type="password" id="pw" autocomplete="current-password">
     <button class="full" id="loginBtn">Sign in</button><div class="msg er" id="lmsg"></div>
-    <button type="button" class="g full hide" id="fpBtn">&#128274; Use fingerprint</button></div>
+    <button type="button" class="g full hide t-loading-btn" id="fpBtn" data-state="idle"><span class="t-loading-btn-label">&#128274; Use fingerprint</span><span class="t-loading-btn-icon" aria-hidden="true"><i></i></span></button></div>
   <div class="foot">Authorised staff only</div>
 </main>
 
@@ -204,6 +216,7 @@ const db=getDatabase(fb);let connected=false;
 onValue(ref(db,".info/connected"),x=>{connected=x.val()===true;const c=$("conn");c.className="conn "+(connected?"live":"off");c.querySelector("b").textContent=connected?"Live":"Offline"});
 const why=e=>{const t=((e&&e.code)||"")+" "+((e&&e.message)||e);return /offline/.test(t)?"You are offline. Wait for the green Live indicator.":/permission/i.test(t)?"Database rules are blocking this. In Firebase Console > Realtime Database > Rules, allow read and write.":"Error: "+t};
 const need=()=>{if(!connected)throw new Error("offline")};
+const whenLive=(ms=8000)=>connected?Promise.resolve():new Promise((ok,no)=>{const t=setTimeout(()=>{off();no(new Error("offline"))},ms),off=onValue(ref(db,".info/connected"),x=>{if(x.val()===true){clearTimeout(t);setTimeout(()=>off());ok()}})});
 const store={
  async list(c){need();const x=await fbGet(ref(db,c));return Object.entries(x.val()||{}).map(([id,v])=>({id,...v}))},
  async get(c,id){need();const x=await fbGet(ref(db,c+"/"+id));return x.exists()?x.val():null},
@@ -725,18 +738,23 @@ async function fpSwitch(){
   catch(x){m.textContent=x&&x.name==="NotAllowedError"?"Cancelled.":"Could not turn on fingerprint on this device."}
 }
 async function fpLogin(){
-  const e=fpGet(),m=$("lmsg");if(fpBusy||!e)return;fpBusy=true;m.textContent="";$("fpBtn").disabled=true;
+  const e=fpGet(),m=$("lmsg"),b=$("fpBtn");if(fpBusy||!e)return;fpBusy=true;m.textContent="";
+  const spin=on=>{b.disabled=on;b.dataset.state=on?"loading":"idle";b.setAttribute("aria-busy",on);document.body.classList.toggle("fp",on)};
+  spin(true);
+  /* account check starts now, so it runs while the finger is being read */
+  const rec=e.id===ADMIN.id?null:whenLive().then(()=>store.get("users",e.id));
+  if(rec)rec.catch(()=>{});
   try{
-    try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:"public-key",id:unb64(e.cred),transports:["internal"]}],userVerification:"required",timeout:60000}})}
+    try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:"public-key",id:unb64(e.cred),transports:["internal"]}],userVerification:"required",hints:["client-device"],timeout:60000}})}
     catch(x){m.textContent=x&&x.name==="NotAllowedError"?"Fingerprint cancelled or not recognised.":"Fingerprint unavailable. Use your password.";return}
     let u=null;
     try{
       if(e.id===ADMIN.id)u={id:ADMIN.id,name:ADMIN.name,issue:1,scan:1,admin:1};
-      else{const r=await store.get("users",e.id);if(r&&r.active)u={id:e.id,name:r.name,issue:!!r.issue,scan:!!r.scan,viewAll:!!r.viewAll,exp:!!r.exp,admin:0,must:!!r.mustChange};else{fpPut(null);fpRefresh()}}
+      else{const r=await rec;if(r&&r.active)u={id:e.id,name:r.name,issue:!!r.issue,scan:!!r.scan,viewAll:!!r.viewAll,exp:!!r.exp,admin:0,must:!!r.mustChange};else{fpPut(null);fpRefresh()}}
     }catch(x){m.textContent=why(x);return}
     if(!u){m.textContent="This account is no longer active. Sign in with your password.";return}
     sess(u);show();
-  }finally{fpBusy=false;$("fpBtn").disabled=false}
+  }finally{fpBusy=false;spin(false)}
 }
 $("fpBtn").onclick=fpLogin;$("fpSwitch").onclick=fpSwitch;
 $("loginBtn").onclick=login;["uid","pw"].forEach(i=>$(i).addEventListener("keydown",e=>{if(e.key==="Enter")login()}));
