@@ -2,9 +2,18 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Gate Pass System</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
+<script>
+/* fingerprint: ask at once, before any library downloads */
+try{const e=JSON.parse(localStorage.getItem("gp_fp"));
+if(e&&!/^#pass=/.test(location.hash)&&!sessionStorage.getItem("gp_s")&&window.PublicKeyCredential){
+window.fpEarly=navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:"public-key",id:Uint8Array.from(atob(e.cred),c=>c.charCodeAt(0)),transports:["internal"]}],userVerification:"required",hints:["client-device"],timeout:60000}});
+window.fpEarly.catch(()=>{})}}catch(x){}
+</script>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
 <style>
@@ -91,7 +100,13 @@ select{width:100%;height:50px;padding:0 12px;border:2px solid var(--bd);border-r
 .t-loading-btn-icon i{width:20px;height:20px;border-radius:50%;border:3px solid var(--bd);border-top-color:var(--mg);animation:spin .7s linear infinite}
 @keyframes spin{to{rotate:360deg}}
 body.fp::before,body.fp .glow,body.fp .hero .logo,body.fp #embers span{animation-play-state:paused}
-#app .hd,#app .view,#app .card{animation-duration:.25s;animation-timing-function:cubic-bezier(.22,1,.36,1)}
+.card,.hd,.view,.pc,.pcard{animation-duration:.18s!important;animation-timing-function:cubic-bezier(.22,1,.36,1)!important}
+.conn.live i{animation:none;position:relative}
+.conn.live i::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--ok);animation:ping2 1.8s infinite}
+@keyframes ping2{0%{opacity:.5}80%,100%{opacity:0;transform:scale(2.8)}}
+.frame i{top:0;height:100%;transform:translateY(50%);background:linear-gradient(90deg,transparent,#ffb627,transparent) top/100% 3px no-repeat;animation-name:laser2}
+@keyframes laser2{0%,100%{transform:translateY(30%)}50%{transform:translateY(70%)}}
+@media (prefers-reduced-motion:reduce){.conn.live i::after{animation:none!important}}
 @media (prefers-reduced-motion:reduce){.t-loading-btn-label,.t-loading-btn-icon{scale:none!important;filter:none!important}}
 @media (prefers-reduced-motion:reduce){*,::before{animation:none!important;transition:none!important}}
 </style></head><body>
@@ -256,7 +271,9 @@ function show(){
   $("hello").textContent=u.name;
   const t=paint(u);
   setAv(null);store.get("profiles",u.id).then(p=>p&&setAv(p.photo)).catch(()=>{});tab(u.must?"Profile":(t[0]?t[0][0]:""));
-  if(!u.admin)permSub=onValue(ref(db,"users/"+u.id),x=>{const r=x.val(),w=sess();if(!r||!w)return;
+  if(!u.admin)permSub=onValue(ref(db,"users/"+u.id),x=>{const r=x.val(),w=sess(),f=fpGet();if(!w)return;
+    if(!r||!r.active){if(f&&f.id===w.id)fpPut(null);sess(null);show();$("lmsg").textContent="This account is no longer active.";return}
+    if(f&&f.id===w.id)fpPut({...f,u:{...w,name:r.name,issue:!!r.issue,scan:!!r.scan,viewAll:!!r.viewAll,exp:!!r.exp,must:!!r.mustChange}});
     const n={issue:!!r.issue,scan:!!r.scan,viewAll:!!r.viewAll,exp:!!r.exp};if(n.issue===!!w.issue&&n.scan===!!w.scan&&n.viewAll===!!w.viewAll&&n.exp===!!w.exp)return;
     Object.assign(w,n);sess(w);const tl=paint(w),cur=document.querySelector("#tabs button.on"),c=cur&&cur.dataset.t;
     tab(tl.some(a=>a[0]===c)?c:(tl[0]?tl[0][0]:""))},()=>{});
@@ -719,7 +736,7 @@ async function userAct(e){
 const FPK="gp_fp",b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 const fpGet=()=>{try{return JSON.parse(localStorage.getItem(FPK))}catch(e){return null}};
 const fpPut=v=>{try{v?localStorage.setItem(FPK,JSON.stringify(v)):localStorage.removeItem(FPK);return true}catch(e){return false}};
-let fpOK=false,fpBusy=false;
+let fpOK=!!(window.PublicKeyCredential&&window.isSecureContext),fpBusy=false;
 (async()=>{try{fpOK=!!(window.PublicKeyCredential&&window.isSecureContext&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(e){}fpRefresh()})();
 function fpRefresh(){
   const e=fpGet(),u=sess();
@@ -733,25 +750,27 @@ async function fpSwitch(){
     const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:"Bonfire Gate Pass"},
       user:{id:new TextEncoder().encode(u.id),name:u.id,displayName:u.name},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
       authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required",residentKey:"discouraged"},timeout:60000}});
-    if(!c||!fpPut({id:u.id,cred:b64(c.rawId)}))throw new Error("x");
+    if(!c||!fpPut({id:u.id,cred:b64(c.rawId),u}))throw new Error("x");
     fpRefresh();m.className="msg ok";m.textContent="Fingerprint login is on. Use it from the sign-in screen next time."}
   catch(x){m.textContent=x&&x.name==="NotAllowedError"?"Cancelled.":"Could not turn on fingerprint on this device."}
 }
-async function fpLogin(){
-  const e=fpGet(),m=$("lmsg"),b=$("fpBtn");if(fpBusy||!e)return;fpBusy=true;m.textContent="";
+async function fpLogin(early){
+  const auto=early instanceof Promise,e=fpGet(),m=$("lmsg"),b=$("fpBtn");if(fpBusy||!e)return;fpBusy=true;m.textContent="";
   const spin=on=>{b.disabled=on;b.dataset.state=on?"loading":"idle";b.setAttribute("aria-busy",on);document.body.classList.toggle("fp",on)};
   spin(true);
-  /* account check starts now, so it runs while the finger is being read */
-  const rec=e.id===ADMIN.id?null:whenLive().then(()=>store.get("users",e.id));
+  const adm=e.id===ADMIN.id;
+  /* first time only: fetch the account while the finger is being read */
+  const rec=adm||e.u?null:whenLive().then(()=>store.get("users",e.id));
   if(rec)rec.catch(()=>{});
   try{
-    try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:"public-key",id:unb64(e.cred),transports:["internal"]}],userVerification:"required",hints:["client-device"],timeout:60000}})}
-    catch(x){m.textContent=x&&x.name==="NotAllowedError"?"Fingerprint cancelled or not recognised.":"Fingerprint unavailable. Use your password.";return}
-    let u=null;
-    try{
-      if(e.id===ADMIN.id)u={id:ADMIN.id,name:ADMIN.name,issue:1,scan:1,admin:1};
-      else{const r=await rec;if(r&&r.active)u={id:e.id,name:r.name,issue:!!r.issue,scan:!!r.scan,viewAll:!!r.viewAll,exp:!!r.exp,admin:0,must:!!r.mustChange};else{fpPut(null);fpRefresh()}}
-    }catch(x){m.textContent=why(x);return}
+    try{await(auto?early:navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:"public-key",id:unb64(e.cred),transports:["internal"]}],userVerification:"required",hints:["client-device"],timeout:60000}}))}
+    catch(x){if(!auto)m.textContent=x&&x.name==="NotAllowedError"?"Fingerprint cancelled or not recognised.":"Fingerprint unavailable. Use your password.";return}
+    /* cached profile opens the app at once; the live listener in show() then checks it */
+    let u=adm?{id:ADMIN.id,name:ADMIN.name,issue:1,scan:1,admin:1}:e.u?{...e.u,id:e.id,admin:0}:null;
+    if(!u){
+      try{const r=await rec;if(r&&r.active){u={id:e.id,name:r.name,issue:!!r.issue,scan:!!r.scan,viewAll:!!r.viewAll,exp:!!r.exp,admin:0,must:!!r.mustChange};fpPut({...e,u})}else{fpPut(null);fpRefresh()}}
+      catch(x){m.textContent=why(x);return}
+    }
     if(!u){m.textContent="This account is no longer active. Sign in with your password.";return}
     sess(u);show();
   }finally{fpBusy=false;spin(false)}
@@ -805,6 +824,7 @@ function route(){
 }
 window.addEventListener("hashchange",route);
 route();
+if(window.fpEarly&&!sess())fpLogin(window.fpEarly);
 </script><script>
 document.querySelectorAll('input[type=password]').forEach(function(i){
   var w=document.createElement('span');w.className='pwwrap';i.parentNode.insertBefore(w,i);w.appendChild(i);
