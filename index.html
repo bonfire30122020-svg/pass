@@ -146,6 +146,7 @@ body.fp::before,body.fp .glow,body.fp .hero .logo,body.fp #embers span{animation
     <div class="row"><div><label for="pName">FULL NAME</label><input type="text" id="pName" autocomplete="off"></div>
     <div><label for="pPh">PHONE NUMBER</label><input type="tel" id="pPh" autocomplete="off" inputmode="tel"></div>
     <div><label for="pDob">DATE OF BIRTH</label><input type="date" id="pDob"></div></div>
+    <div class="ck hide" id="guestBox"><label><input type="checkbox" id="pGuest"> Guest pass (free, not counted in accounts)</label></div>
     <button class="full" id="issueBtn">Issue pass</button><div class="msg" id="imsg"></div>
     <button class="g hide full" id="dlBtn" style="margin-top:6px">Download pass (PDF)</button>
     <button class="g hide full" id="waBtn" style="margin-top:6px">Send via WhatsApp</button></section>
@@ -283,6 +284,7 @@ function tab(t){
   const ok={Issue:u.issue,Passes:u.issue||u.viewAll,Scan:u.scan,Users:u.admin,Profile:1,Entries:1};if(!ok[t])t="";
   ["Issue","Passes","Scan","Entries","Users","Profile"].forEach(n=>$("v"+n).classList.toggle("hide",n!==t));
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
+  $("guestBox").classList.toggle("hide",!u.admin);if(!u.admin)$("pGuest").checked=false;
   if(t!=="Scan")stopCam();unsub();if(t==="Passes")renderPasses();if(t==="Users")renderUsers();if(t==="Profile")loadProfile();if(t==="Entries")renderEntries();if(t==="Scan")startCam();
 }
 
@@ -309,8 +311,9 @@ async function issue(){
       m.textContent="Not issued. This phone number is already in use.";$("issueBtn").disabled=false;return}
   }catch(e){m.textContent="Could not check existing passes. "+why(e);$("issueBtn").disabled=false;return}
   const tk=token(),rec={name,phone:ph,dob,issuedBy:u.name,issuedById:u.id,issuedAt:new Date().toISOString()};
+  if(u.admin&&$("pGuest").checked)rec.guest=true;
   try{await store.put("passes",tk,rec)}catch(e){m.textContent="Could not save the pass. "+why(e);$("issueBtn").disabled=false;return}
-  $("issueBtn").disabled=false;last={tk,rec};m.className="msg ok";m.textContent="Pass issued for "+name+".";
+  $("issueBtn").disabled=false;last={tk,rec};m.className="msg ok";m.textContent=(rec.guest?"Guest pass":"Pass")+" issued for "+name+".";$("pGuest").checked=false;
   $("dlBtn").classList.remove("hide");$("waBtn").classList.remove("hide");["pName","pPh","pDob"].forEach(i=>$(i).value="");
 }
 function qrCanvas(text){const q=qrcode(0,"M");q.addData(text);q.make();const n=q.getModuleCount(),s=8,c=document.createElement("canvas");c.width=c.height=(n+4)*s;
@@ -342,7 +345,7 @@ async function buildPassPdf(tk,rec){
   d.setFillColor(255,255,255);d.roundedRect(8,14,89,127,5,5,"F");
   const lw=22,lh=lw*LH/LW;d.addImage(LOGO,"PNG",52.5-lw/2,16,lw,lh);
   let y=16+lh+5.5;d.setFont("helvetica","bold");d.setFontSize(11);d.setTextColor(181,23,158);
-  const title="ENTRY PASS",cs=1.6,tw=d.getTextWidth(title)+cs*(title.length-1);
+  const title=rec.guest?"GUEST PASS":"ENTRY PASS",cs=1.6,tw=d.getTextWidth(title)+cs*(title.length-1);
   d.text(title,52.5-tw/2,y,{charSpace:cs});
   d.addImage(await txtImg(rec.name,110,"#2a1810",170,"700"),"PNG",13.5,y+2,78,78*170/1400);
   y+=2+9.5;
@@ -380,7 +383,7 @@ function sharePass(tk,rec){
   if(location.protocol==="file:"&&!confirm("This page is opened from a file, so the pass link will not open on the person's phone. Host the file online (https) first. Send the message anyway?"))return;
   /* the link opens this same page in public pass mode (see showPublic) */
   const link=location.href.split("#")[0]+"#pass="+tk;
-  const msg="Hello "+rec.name+", here is your Bonfire entry pass for "+EVENT.date+" at "+EVENT.time+", "+EVENT.place+" (Pass no. "+tk.slice(-6)+").\n\nOpen your pass and download the PDF here:\n"+link+"\n\nPlease show the pass PDF at the gate.";
+  const msg="Hello "+rec.name+", here is your Bonfire "+(rec.guest?"guest":"entry")+" pass for "+EVENT.date+" at "+EVENT.time+", "+EVENT.place+" (Pass no. "+tk.slice(-6)+").\n\nOpen your pass and download the PDF here:\n"+link+"\n\nPlease show the pass PDF at the gate.";
   window.open("https://wa.me/"+num+"?text="+encodeURIComponent(msg),"_blank");
 }
 let subs=[];function unsub(){subs.forEach(f=>f());subs=[]}
@@ -391,11 +394,11 @@ function renderPasses(){
     const q=$("pq").value.trim().toLowerCase();
     const mine=Object.entries(P).map(([id,v])=>({id,...v})).filter(p=>u.admin||u.viewAll||p.issuedById===u.id).sort((x,y)=>y.issuedAt.localeCompare(x.issuedAt));
     const n=mine.filter(p=>Sc[p.id]).length;
-    $("stats").innerHTML=`<span class="chip">Issued ${mine.length}</span><span class="chip m">Entered ${n}</span><span class="chip">Not used ${mine.length-n}</span><span class="chip m">Delivered ${mine.filter(p=>Dv[p.id]).length}</span><span class="chip">${u.admin||u.viewAll?"All passes":"My passes"}</span><span class="chip">Live</span>`;
+    $("stats").innerHTML=`<span class="chip">Issued ${mine.length}</span><span class="chip m">Guests ${mine.filter(p=>p.guest).length}</span><span class="chip m">Entered ${n}</span><span class="chip">Not used ${mine.length-n}</span><span class="chip m">Delivered ${mine.filter(p=>Dv[p.id]).length}</span><span class="chip">${u.admin||u.viewAll?"All passes":"My passes"}</span><span class="chip">Live</span>`;
     const hit=p=>!q||[p.name,p.phone,p.id.slice(-6),p.issuedBy,(Sc[p.id]||{}).by,(Dv[p.id]||{}).by].some(v=>String(v||"").toLowerCase().includes(q));
     const ps=mine.filter(p=>hit(p)&&(pFil==="all"||(pFil==="in")===!!Sc[p.id]));window._ps=ps;
     const by=p=>p.issuedById===ADMIN.id?"Admin":p.issuedBy,kv=(k,v)=>`<span>${k}</span><b>${esc(v)}</b>`;
-    b.innerHTML=ps.length?ps.slice(0,200).map((p,i)=>{const e=Sc[p.id],dv=Dv[p.id];return `<div class="pcard ${e?"in":""}"><div class="ph"><div class="av">${esc([...p.name][0].toUpperCase())}</div><div class="nm">${esc(p.name)}</div><span class="st ${e?"u":""}">${e?"Entered":"Not used"}</span></div>
+    b.innerHTML=ps.length?ps.slice(0,200).map((p,i)=>{const e=Sc[p.id],dv=Dv[p.id];return `<div class="pcard ${e?"in":""}"><div class="ph"><div class="av">${esc([...p.name][0].toUpperCase())}</div><div class="nm">${esc(p.name)}${p.guest?' <span class="chip m">Guest</span>':""}</div><span class="st ${e?"u":""}">${e?"Entered":"Not used"}</span></div>
       <div style="margin-top:10px"><span class="st ${dv?"u":""}">${dv?"\u2713 Delivered by "+esc(dv.byId===ADMIN.id?"Admin":dv.by||"staff"):"Not delivered"}</span></div>
       <div class="dg">${kv("Phone",p.phone||"-")}${kv("Age",(a=>a==="-"?a:a+" yrs")(calcAge(p.dob)))}${kv("Issued",fmt(p.issuedAt))}${kv("Issued by",by(p))}${dv?kv("Delivered at",fmt(dv.at)):""}${e?kv("Entered at",fmt(e.at))+kv("Verified by",e.by||"staff"):""}${kv("Pass no.",p.id.slice(-6))}</div>
       <div class="acts"><button class="g sm" data-i="${i}">Download PDF</button><button class="g sm" data-w="${i}">WhatsApp</button>${dv?(u.admin?`<button class="d sm" data-u="${esc(p.id)}">Unmark delivered</button>`:""):`<button class="g sm" data-v="${i}">Mark delivered</button>`}${u.admin?`<button class="d sm" data-d="${esc(p.id)}">Delete</button>`:""}</div></div>`}).join("")+(ps.length>200?'<div class="empty">Showing first 200. Use search to narrow down.</div>':""):`<div class="empty">${q||pFil!=="all"?"No match.":"No passes yet."}</div>`;
@@ -500,7 +503,7 @@ async function verify(code){
     const rr=await store.claim(code,{at:new Date().toISOString(),by:u.name,byId:u.id}),s=rr.val,dup=!rr.first;
     const f=(k,v)=>`<dt>${k}</dt><dd>${esc(v)}</dd>`;
     box(dup?"bad":"okk",(dup?`<strong class="er">ALREADY USED at ${esc(fmt(s.at))} by ${esc(s.by||"")}</strong>`:`<strong class="ok">VALID. Entry registered ${esc(fmt(s.at))}</strong>`)+
-      "<dl style='margin:0'>"+f("Name",p.name)+f("Date of birth",p.dob)+f("Age",calcAge(p.dob))+f("Phone",p.phone)+f("Issued by",p.issuedBy)+f("Issued on",fmt(p.issuedAt))+"</dl>"+
+      "<dl style='margin:0'>"+f("Pass type",p.guest?"GUEST":"Ticket")+f("Name",p.name)+f("Date of birth",p.dob)+f("Age",calcAge(p.dob))+f("Phone",p.phone)+f("Issued by",p.issuedBy)+f("Issued on",fmt(p.issuedAt))+"</dl>"+
       `<button style="margin-top:12px" id="nextBtn">Scan next</button>`);
     $("nextBtn").onclick=resumeScan;
   }catch(e){box("bad","<strong class='er'>Lookup failed. "+esc(why(e))+"</strong>")}
@@ -514,9 +517,9 @@ function exportCsv(kind){
   if(!EXP)return;const {own,Sc}=EXP;
   const rows=own.filter(p=>kind==="all"||(kind==="in")===!!Sc[p.id]).sort((a,b)=>a.name.localeCompare(b.name));
   if(!rows.length){alert("Nothing to export in this list.");return}
-  const H=["No.","Name","Phone","Date of birth","Pass no.","Issued by","Issued at","Status","Entered at","Verified by"];
+  const H=["No.","Name","Phone","Date of birth","Pass no.","Type","Issued by","Issued at","Status","Entered at","Verified by"];
   const out=[H.map(csvCell).join(",")];
-  rows.forEach((p,i)=>{const e=Sc[p.id];out.push([i+1,csvCell(p.name),'="'+String(p.phone||"").replace(/[^\d+]/g,"")+'"',csvCell(p.dob),csvCell(p.id.slice(-6)),csvCell(p.issuedById===ADMIN.id?"Admin":p.issuedBy),csvCell(fmt(p.issuedAt)),e?"Entered":"Remaining",e?csvCell(fmt(e.at)):"",e?csvCell(e.by||""):""].join(","))});
+  rows.forEach((p,i)=>{const e=Sc[p.id];out.push([i+1,csvCell(p.name),'="'+String(p.phone||"").replace(/[^\d+]/g,"")+'"',csvCell(p.dob),csvCell(p.id.slice(-6)),p.guest?"Guest":"Ticket",csvCell(p.issuedById===ADMIN.id?"Admin":p.issuedBy),csvCell(fmt(p.issuedAt)),e?"Entered":"Remaining",e?csvCell(fmt(e.at)):"",e?csvCell(e.by||""):""].join(","))});
   const blob=new Blob(["\uFEFF"+out.join("\r\n")],{type:"text/csv;charset=utf-8"}),a=document.createElement("a");
   a.href=URL.createObjectURL(blob);a.download="bonfire-entries-"+(kind==="all"?"all":kind==="in"?"entered":"remaining")+"-"+new Date().toLocaleDateString("en-CA")+".csv";
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
@@ -592,7 +595,7 @@ async function exportPdf(kind,btn){
       d.setDrawColor(...BD);d.setLineWidth(.15);d.line(M,y+RH,M+CW,y+RH);
       const b=y+6;
       await put(d,i+1,X[0]+2.2,b,C[0][1]-2,{size:7,col:MUT,hex:"#8a6f5f"});
-      await put(d,p.name,X[1]+1.5,b,C[1][1]-3,{size:8.5,bold:1,col:INK,hex:"#2a1810"});
+      await put(d,p.name+(p.guest?" (Guest)":""),X[1]+1.5,b,C[1][1]-3,{size:8.5,bold:1,col:INK,hex:"#2a1810"});
       await put(d,p.phone||"-",X[2]+1.5,b,C[2][1]-2.5,{size:7.5,col:INK,hex:"#2a1810"});
       await put(d,p.id.slice(-6),X[3]+1.5,b,C[3][1]-2,{size:7.5,col:INK,hex:"#2a1810"});
       await put(d,by,X[4]+1.5,b,C[4][1]-2.5,{size:7.5,col:INK,hex:"#2a1810"});
@@ -626,11 +629,11 @@ function renderEntries(){
     const inn=ps.filter(p=>Sc[p.id]&&hit(p)).sort((a,b)=>Sc[b.id].at.localeCompare(Sc[a.id].at));
     const out=ps.filter(p=>!Sc[p.id]&&hit(p)).sort((a,b)=>a.name.localeCompare(b.name));
     const en=ps.filter(p=>Sc[p.id]).length;
-    $("eStats").innerHTML=`<span class="chip">Total ${ps.length}</span><span class="chip m">Entered ${en}</span><span class="chip">Remaining ${ps.length-en}</span><span class="chip">Live</span>`;
+    $("eStats").innerHTML=`<span class="chip">Total ${ps.length}</span><span class="chip m">Guests ${ps.filter(p=>p.guest).length}</span><span class="chip m">Entered ${en}</span><span class="chip">Remaining ${ps.length-en}</span><span class="chip">Live</span>`;
     $("cEn").textContent=inn.length;$("cNo").textContent=out.length;
     const own=ps.filter(p=>full||p.issuedById===u.id);EXP={own,Sc,full};const oi=own.filter(p=>Sc[p.id]).length;
     $("xAll").textContent="All ("+own.length+")";$("xIn").textContent="Entered ("+oi+")";$("xOut").textContent="Remaining ("+(own.length-oi)+")";
-    const row=(p,e)=>`<div class="pc"><div class="av">${esc([...p.name][0].toUpperCase())}</div><div class="pi"><b>${esc(p.name)}</b><small>${e?"Entered "+esc(fmt(Sc[p.id].at))+" | verified by "+esc(Sc[p.id].by||"staff"):"Issued "+esc(fmt(p.issuedAt))+" | by "+esc(p.issuedById===ADMIN.id?"Admin":p.issuedBy)}</small></div><span class="st ${e?"u":""}">${e?"Entered":"Waiting"}</span></div>`;
+    const row=(p,e)=>`<div class="pc"><div class="av">${esc([...p.name][0].toUpperCase())}</div><div class="pi"><b>${esc(p.name)}${p.guest?" (Guest)":""}</b><small>${e?"Entered "+esc(fmt(Sc[p.id].at))+" | verified by "+esc(Sc[p.id].by||"staff"):"Issued "+esc(fmt(p.issuedAt))+" | by "+esc(p.issuedById===ADMIN.id?"Admin":p.issuedBy)}</small></div><span class="st ${e?"u":""}">${e?"Entered":"Waiting"}</span></div>`;
     const list=(a,e,none)=>a.length?a.slice(0,CAP).map(p=>row(p,e)).join("")+(a.length>CAP?`<div class="empty">Showing first ${CAP}. Use search to narrow down.</div>`:""):`<div class="empty">${q?"No match.":ps.length?none:"No passes issued yet."}</div>`;
     bi.innerHTML=list(inn,1,"Nobody has entered yet.");bo.innerHTML=list(out,0,"Everyone has entered.");
   };
@@ -806,12 +809,12 @@ async function showPublic(tk){
     const x=await Promise.race([fbGet(ref(db,"passes/"+tk)),new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),12000))]);
     if(!x.exists()){msg.className="msg er";msg.textContent="This pass link is not valid.";return}
     const rec=x.val();let isUsed=true;
-    $("pubName").textContent=rec.name;$("pubEvent").textContent=EVENT.date+"  |  "+EVENT.time+"  |  "+EVENT.place;$("pubNo").textContent="Pass no. "+tk.slice(-6);qr.src=qrCanvas(tk).toDataURL("image/png");
+    $("pubName").textContent=rec.name;$("pubChip").textContent=rec.guest?"GUEST PASS":"ENTRY PASS";$("pubEvent").textContent=EVENT.date+"  |  "+EVENT.time+"  |  "+EVENT.place;$("pubNo").textContent="Pass no. "+tk.slice(-6);qr.src=qrCanvas(tk).toDataURL("image/png");
     btn.onclick=async()=>{if(isUsed)return;btn.disabled=true;try{await download(tk,rec)}catch(e){msg.className="msg er";msg.textContent="Could not create the PDF. "+why(e)}finally{btn.disabled=false}};
     /* live status: once the pass is scanned at the gate this page flips to VERIFIED and the download is removed */
     pubOff=onValue(ref(db,"scans/"+tk),y=>{
       const sc=y.val();isUsed=!!sc;msg.className="msg";msg.textContent="";
-      $("pubChip").textContent=sc?"VERIFIED":"ENTRY PASS";
+      $("pubChip").textContent=sc?"VERIFIED":rec.guest?"GUEST PASS":"ENTRY PASS";
       used.innerHTML=sc?'<strong class="ok">VERIFIED</strong><div class="s" style="margin:6px 0 0">Entry registered on '+esc(fmt(sc.at))+'. This pass has been used and can no longer be downloaded.</div>':"";
       used.classList.toggle("hide",!sc);qr.classList.toggle("hide",!!sc);btn.classList.toggle("hide",!!sc);
     },e=>{isUsed=true;btn.classList.add("hide");msg.className="msg er";msg.textContent="Could not check this pass. "+why(e)});
